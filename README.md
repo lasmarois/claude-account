@@ -47,7 +47,7 @@ alive indefinitely.
 ## Install
 
 ```bash
-git clone https://github.com/<you>/claude-account.git ~/dev/claude-account
+git clone https://github.com/lasmarois/claude-account.git ~/dev/claude-account
 ~/dev/claude-account/install.sh
 ```
 
