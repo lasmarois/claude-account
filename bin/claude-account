@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# claude-account — switch the active Claude Code account by swapping the saved
+# OAuth credentials file. All running Claude Code sessions on this host pick up
+# the new account immediately (no restart, no browser) because they all read
+# ~/.claude/.credentials.json fresh.
+#
+#   claude-account save <name>   # snapshot the CURRENTLY logged-in account
+#   claude-account <name>        # switch to a saved account
+#   claude-account list          # list saved accounts + which is active
+#   claude-account whoami        # show the email of the live credentials' account (best-effort)
+#
+# Typical one-time setup:
+#   (log in as work via /login)      -> claude-account save work
+#   /login -> browser -> personal    -> claude-account save personal
+# Thereafter just: claude-account work   /   claude-account personal
+set -euo pipefail
+
+DIR="$HOME/.claude"
+CRED="$DIR/.credentials.json"
+STORE="$DIR/accounts"
+ACTIVE="$STORE/.active"
+
+mkdir -p "$STORE"; chmod 700 "$STORE"
+
+die(){ echo "claude-account: $*" >&2; exit 1; }
+usage(){ echo "usage: claude-account <name> | save <name> | list | whoami" >&2; exit 1; }
+
+# Preserve any token rotation that happened while the outgoing account was live,
+# so its saved profile never goes stale.
+save_active(){
+  [ -f "$ACTIVE" ] || return 0
+  local cur; cur="$(cat "$ACTIVE" 2>/dev/null || true)"
+  [ -n "$cur" ] && [ -f "$CRED" ] || return 0
+  cp -p "$CRED" "$STORE/$cur.json"; chmod 600 "$STORE/$cur.json"
+}
+
+case "${1:-}" in
+  list)
+    found=0
+    for f in "$STORE"/*.json; do
+      [ -e "$f" ] || continue; found=1
+      n="$(basename "$f" .json)"
+      mark=""; [ -f "$ACTIVE" ] && [ "$(cat "$ACTIVE")" = "$n" ] && mark="  <- active"
+      echo "$n$mark"
+    done
+    [ "$found" = 0 ] && echo "(no saved accounts — run: claude-account save <name>)"
+    ;;
+  whoami)
+    python3 - "$CRED" <<'PY' 2>/dev/null || echo "(could not read)"
+import json,sys,time
+d=json.load(open(sys.argv[1]))["claudeAiOauth"]
+exp=d.get("expiresAt",0)/1000
+print(f"subscription={d.get('subscriptionType')}  tier={d.get('rateLimitTier')}  "
+      f"access-token-expires-in={int((exp-time.time())/60)}min")
+PY
+    ;;
+  save)
+    [ $# -eq 2 ] || usage
+    [ -f "$CRED" ] || die "no live credentials at $CRED (log in first)"
+    cp -p "$CRED" "$STORE/$2.json"; chmod 600 "$STORE/$2.json"
+    echo "$2" > "$ACTIVE"
+    echo "saved current account as '$2'"
+    ;;
+  ""|-h|--help) usage ;;
+  *)
+    name="$1"
+    [ -f "$STORE/$name.json" ] || die "no saved account '$name' (run: claude-account save $name while logged into it)"
+    save_active
+    cp -p "$STORE/$name.json" "$CRED"; chmod 600 "$CRED"
+    echo "$name" > "$ACTIVE"
+    echo "switched to '$name' — all running Claude Code sessions now use it"
+    ;;
+esac

@@ -1,0 +1,7 @@
+# NEVER commit live credentials. This repo ships only the script that *moves*
+# credential files — the tokens themselves must stay out of git.
+.credentials.json
+*credentials*.json
+accounts/
+*.bak
+*.bak.*
